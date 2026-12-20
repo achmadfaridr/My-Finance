@@ -333,3 +333,33 @@ create policy "activity_logs_insert_own" on public.activity_logs
   for insert with check (auth.uid() = user_id);
 create policy "activity_logs_delete_own" on public.activity_logs
   for delete using (auth.uid() = user_id);
+
+-- -----------------------------------------------------------------------------
+-- 10. Hak Akses (Grants) untuk role authenticated
+-- RLS tetap membatasi setiap pengguna hanya bisa mengakses datanya sendiri.
+-- -----------------------------------------------------------------------------
+grant usage on schema public to authenticated;
+
+grant select, insert, update, delete on table
+  public.user_preferences,
+  public.accounts,
+  public.debts,
+  public.transactions,
+  public.budgets,
+  public.goals,
+  public.holdings,
+  public.reconciliations,
+  public.activity_logs
+to authenticated;
+
+revoke all on table
+  public.user_preferences,
+  public.accounts,
+  public.debts,
+  public.transactions,
+  public.budgets,
+  public.goals,
+  public.holdings,
+  public.reconciliations,
+  public.activity_logs
+from anon;

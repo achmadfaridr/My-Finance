@@ -1,22 +1,26 @@
 import { supabase } from '../lib/supabase';
-import { createSeedState } from '../lib/seed';
+import { createEmptyState } from '../lib/seed';
 import type { FinanceState } from '../types/finance';
 
-const STORE_KEY = 'myfinance_state_v2';
+const STORE_KEY_PREFIX = 'myfinance_state_v2';
 
-export function loadLocalState(): FinanceState {
+function getStoreKey(userId?: string | null): string {
+  return userId ? `${STORE_KEY_PREFIX}_${userId}` : STORE_KEY_PREFIX;
+}
+
+export function loadLocalState(userId?: string | null): FinanceState {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return createSeedState();
+    const raw = localStorage.getItem(getStoreKey(userId));
+    if (!raw) return createEmptyState();
     const parsed = JSON.parse(raw) as Partial<FinanceState>;
     return normalizeState(parsed);
   } catch {
-    return createSeedState();
+    return createEmptyState();
   }
 }
 
-export function saveLocalState(state: FinanceState): void {
-  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+export function saveLocalState(state: FinanceState, userId?: string | null): void {
+  localStorage.setItem(getStoreKey(userId), JSON.stringify(state));
 }
 
 export function normalizeState(raw: Partial<FinanceState>): FinanceState {

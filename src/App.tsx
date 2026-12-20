@@ -16,6 +16,7 @@ import { createId, createRef, formatRupiahRaw, nowFormatted } from './lib/format
 import { createEmptyState, createSeedState } from './lib/seed';
 import { AccountsPage } from './pages/AccountsPage';
 import { ActivityLogPage } from './pages/ActivityLogPage';
+import { AuthPage } from './pages/AuthPage';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DebtsPage } from './pages/DebtsPage';
@@ -49,10 +50,11 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
   const auth = useAuth();
 
-  const [state, setState] = useState<FinanceState>(() => loadLocalState());
+  const [state, setState] = useState<FinanceState>(() => createEmptyState());
   const [activePage, setActivePage] = useState<PageId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [hydrating, setHydrating] = useState(false);
   const [cloudMode, setCloudMode] = useState<'synced' | 'syncing' | 'error' | 'local'>('local');
 
   // Modals state
@@ -93,45 +95,62 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2800);
   }, []);
 
-  // Simpan otomatis ke localStorage setiap state berubah
+  // Simpan otomatis ke localStorage per user setiap state berubah setelah ter-hydrate
   useEffect(() => {
-    saveLocalState(state);
-  }, [state]);
+    const userId = auth.user?.id;
+    if (!userId || hydratedUserRef.current !== userId) return;
+    saveLocalState(state, userId);
+  }, [state, auth.user?.id]);
 
   // Muat data dari Supabase saat user berhasil login
   useEffect(() => {
     const userId = auth.user?.id ?? null;
     if (!userId) {
       hydratedUserRef.current = null;
+      setHydrating(false);
       setCloudMode('local');
+      setState(createEmptyState());
+      setActivePage('dashboard');
+      setAuthModalOpen(false);
       return;
     }
     if (hydratedUserRef.current === userId) return;
 
     let cancelled = false;
+    setHydrating(true);
     setCloudMode('syncing');
 
     fetchCloudState(userId)
       .then(async (cloudState) => {
         if (cancelled) return;
-        hydratedUserRef.current = userId;
         if (cloudState) {
+          hydratedUserRef.current = userId;
           setState(cloudState);
+          saveLocalState(cloudState, userId);
           setCloudMode('synced');
           showToast('Data berhasil dimuat dari Supabase.');
         } else {
-          // User baru di Supabase: unggah state lokal saat ini agar langsung tersimpan
-          await pushCloudState(userId, state);
+          // User baru di Supabase: mulai bersih dengan Rekening Utama (atau cache lokal user ini)
+          const initialState = loadLocalState(userId);
+          hydratedUserRef.current = userId;
+          setState(initialState);
+          await pushCloudState(userId, initialState);
           if (cancelled) return;
           setCloudMode('synced');
-          showToast('Data awal disinkronkan ke akun Supabase baru Anda.');
+          showToast('Akun siap digunakan! Anda juga bisa memuat data demo dari menu Pengaturan.');
         }
       })
       .catch((err) => {
         if (cancelled) return;
         console.error('Supabase load error:', err);
+        const fallback = loadLocalState(userId);
+        hydratedUserRef.current = userId;
+        setState(fallback);
         setCloudMode('error');
-        showToast('Gagal memuat dari Supabase. Pastikan schema.sql sudah dijalankan.');
+        showToast('Gagal memuat dari Supabase. Pastikan grant/schema.sql sudah dijalankan.');
+      })
+      .finally(() => {
+        if (!cancelled) setHydrating(false);
       });
 
     return () => {
@@ -533,6 +552,40 @@ export function App() {
       showToast('Gagal sinkronisasi ke Supabase.');
     }
   };
+
+  if (auth.loading || (auth.user && hydrating)) {
+    return (
+      <div
+        className="min-h-screen w-full flex flex-col items-center justify-center gap-3 p-4"
+        style={{ background: 'var(--bg-body)', color: 'var(--text)' }}
+      >
+        <div
+          className="w-12 h-12 rounded-2xl flex items-center justify-center font-extrabold text-white text-lg animate-pulse"
+          style={{ background: 'linear-gradient(135deg,#2563EB,#14B8A6)' }}
+        >
+          MF
+        </div>
+        <div className="text-sm font-semibold">
+          {auth.loading ? 'Memeriksa sesi login…' : 'Memuat data keuangan Anda…'}
+        </div>
+      </div>
+    );
+  }
+
+  if (!auth.user) {
+    return (
+      <>
+        <AuthPage
+          theme={theme}
+          isSupabaseConfigured={auth.isSupabaseConfigured}
+          onToggleTheme={toggleTheme}
+          onSignIn={auth.signIn}
+          onSignUp={auth.signUp}
+        />
+        <Toast message={toastMsg} />
+      </>
+    );
+  }
 
   return (
     <div className="flex min-h-screen">
